@@ -8,5 +8,12 @@
   "deepseek-ai/DeepSeek-V4-Pro-0813": {"active_decode_override": 49.0e9},
   "nvidia/DeepSeek-V4-Pro": {"active_decode_override": 49.0e9},
   "deepseek-ai/DeepSeek-V4.1-Flash": {"active_decode_override": 16.0e9, "prefill_active_scale": 0.5,
-    "_src": "tech report: 552B backbone + 196B Engram; 16B active decode / 8B prefill; 890 B/token global KV (FP4)"}
+    "_src": "tech report: 552B backbone + 196B Engram; 16B active decode / 8B prefill; 890 B/token global KV (FP4)"},
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017": {"active_decode_override": 16.0e9, "prefill_active_scale": 0.5,
+    "_src": "model card: minor update of DeepSeek-V4.1-Flash, identical config.json"},
+  "baidu/ERNIE-5.5-Flash-Preview": {"active_decode_override": 14.0e9, "_src": "model card: 280B total / 14B active per token"},
+  "thinkingmachines/Inkling-2-Mini": {"active_decode_override": 5.4e9,
+    "_src": "model card: 26.4B total, 3.4B active; the looped core runs 3 passes, 5.4B effective active per token"},
+  "meta-models/Muse-Spark-Open-816B-A42B": {"active_decode_override": 42.0e9, "_src": "model card: 816B total / 42B active"},
+  "unsloth/Muse-Spark-Open-816B-A42B": {"active_decode_override": 42.0e9, "_src": "model card: 816B total / 42B active"}
 }

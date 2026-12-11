@@ -1,0 +1,1 @@
+{"safetensors": {"parameters": {"F32": 2283306752, "BF16": 20935868416, "U8": 1082331758592}, "total": 1105550933760}, "base_model": "Amazon-FMR/Ergo-bf16"}

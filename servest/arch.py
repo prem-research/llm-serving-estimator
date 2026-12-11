@@ -374,7 +374,8 @@ def native_scheme(cfg: dict, tc: dict, is_moe: bool, repo: str = '', notes: list
 
 # --------------------------------------------------------------------------- parser
 
-NON_GATED = {'gpt2', 'gptj', 'gpt_neox', 'phi', 'falcon', 'bloom', 'opt', 'gpt_bigcode', 'starcoder2', 'mpt', 'nemotron'}
+NON_GATED = {'gpt2', 'gptj', 'gpt_neox', 'phi', 'falcon', 'bloom', 'opt', 'gpt_bigcode', 'starcoder2', 'mpt', 'nemotron',
+             'ergo'}     # Ergo: up/down projections only (checkpoint tensors)
 SQUARED_RELU = {'relu2', 'relu_squared', 'squared_relu'}     # Nemotron / Nemotron-H: up + down only
 
 
@@ -411,11 +412,21 @@ def parse(repo: str, cfg: dict | None = None, fetch: bool = True, meta: dict | N
     cfg = cfg if cfg is not None else load_config(repo, fetch)
     tc = cfg.get('text_config') or cfg.get('llm_config') or cfg
     mt = str(tc.get('model_type') or cfg.get('model_type') or '')
+    # Nemotron 3 Ultra names its blocks in layers_block_type (and omits num_hidden_layers) instead of
+    # Super's hybrid_override_pattern string: map the names to the pattern symbols used below
+    lbt = tc.get('layers_block_type')
+    sym = {'mamba': 'M', 'attention': '*', 'mlp': '-', 'moe': 'E'}
+    if (isinstance(lbt, list) and lbt and not isinstance(tc.get('hybrid_override_pattern'), str)
+            and all(b in sym for b in lbt)):
+        tc = dict(tc, hybrid_override_pattern=''.join(sym[b] for b in lbt))
+        if tc.get('num_hidden_layers') is None:
+            tc['num_hidden_layers'] = len(lbt)
     L = int(_g(tc, 'num_hidden_layers', 'n_layer', 'num_layers'))
     H = int(_g(tc, 'hidden_size', 'n_embd', 'd_model'))
     V = int(_g(tc, 'vocab_size', default=32000))
     nh = int(_g(tc, 'num_attention_heads', 'n_head'))
-    kvh = int(_g(tc, 'num_key_value_heads', 'num_kv_heads', 'multi_query_group_num', default=nh) or nh)
+    kvh = int(_g(tc, 'num_key_value_heads', 'num_kv_heads', 'multi_query_group_num', 'num_attention_groups',
+                 default=nh) or nh)                 # Step 5: num_attention_groups
     if tc.get('multi_query') and not tc.get('num_key_value_heads'):
         kvh = 1
     hd = tc.get('head_dim') or H // nh
@@ -451,7 +462,8 @@ def parse(repo: str, cfg: dict | None = None, fetch: bool = True, meta: dict | N
     moe_inter = _g(tc, 'moe_intermediate_size', 'expert_intermediate_size')
     if is_moe and moe_inter is None:
         moe_inter = tc.get('intermediate_size')
-    expert_in = _g(tc, 'routed_expert_hidden_size', 'moe_latent_size', default=H)   # latent MoE: experts run in a smaller space
+    # latent MoE: experts run in a smaller space (Muse Spark: moe_hidden_size); Ergo writes moe_latent_size 0 for "none"
+    expert_in = _g(tc, 'routed_expert_hidden_size', 'moe_latent_size', 'moe_hidden_size', default=H) or H
     moe_mask = [False] * L
     if is_moe:
         fk = _g(tc, 'first_k_dense_replace', 'num_dense_layers', default=None)
@@ -459,7 +471,7 @@ def parse(repo: str, cfg: dict | None = None, fetch: bool = True, meta: dict | N
         mlt = tc.get('mlp_layer_types')
         only = tc.get('mlp_only_layers') or []
         step = tc.get('decoder_sparse_step') or 1
-        moe_list = tc.get('moe_layers') if isinstance(tc.get('moe_layers'), list) else None
+        moe_list = next((tc[k] for k in ('moe_layers', 'moe_layer_list') if isinstance(tc.get(k), list)), None)
         inter_step = int(tc.get('interleave_moe_layer_step') or 1)
         for i in range(L):
             m = True
@@ -487,7 +499,7 @@ def parse(repo: str, cfg: dict | None = None, fetch: bool = True, meta: dict | N
     if is_moe and n_shared is None and mt.startswith('llama4'):
         n_shared = 1                                # Llama 4 always adds one shared expert
     sh_inter = _g(tc, 'shared_expert_intermediate_size', 'shared_intermediate_size',
-                  'moe_shared_expert_intermediate_size', default=None)
+                  'moe_shared_expert_intermediate_size', 'share_expert_dim', default=None)
     if sh_inter:
         shared_params = mats * H * sh_inter * (n_shared or 1)
     elif n_shared and moe_inter:
@@ -529,6 +541,9 @@ def parse(repo: str, cfg: dict | None = None, fetch: bool = True, meta: dict | N
     elif tc.get('full_attention_interval'):
         fi = int(tc['full_attention_interval'])
         kinds = ['full' if (i + 1) % fi == 0 else 'linear' for i in range(L)]
+    elif tc.get('global_attention_every_n_layers') and tc.get('local_attention_window'):
+        gi = int(tc['global_attention_every_n_layers'])    # Ergo: local sliding-window layers, one global layer in gi
+        kinds = ['full' if (i + 1) % gi == 0 else 'sliding' for i in range(L)]
     elif tc.get('sliding_window') and tc.get('use_sliding_window', mt not in ('qwen2', 'qwen2_moe', 'qwen3', 'qwen3_moe')):
         if mt in ('gemma2',):
             kinds = ['sliding' if i % 2 == 0 else 'full' for i in range(L)]
@@ -542,7 +557,7 @@ def parse(repo: str, cfg: dict | None = None, fetch: bool = True, meta: dict | N
     if is_dsa:
         kinds = ['sparse' if kd in ('full', 'sparse') else kd for kd in kinds]
 
-    window = tc.get('sliding_window') or tc.get('attention_chunk_size')
+    window = tc.get('sliding_window') or tc.get('attention_chunk_size') or tc.get('local_attention_window')
     mla = bool(tc.get('kv_lora_rank'))
     kv_lora = tc.get('kv_lora_rank') or 0
     rope = tc.get('qk_rope_head_dim') or 0
@@ -595,6 +610,8 @@ def parse(repo: str, cfg: dict | None = None, fetch: bool = True, meta: dict | N
                             d_qk_pre=nope + rope, d_v_pre=vhd, d_qk_dec=kv_lora + rope, d_v_dec=kv_lora)
             qp = (H * q_lora + q_lora * hq * (nope + rope)) if q_lora else H * hq * (nope + rope)
             dense_params += qp + H * (kv_lora + rope) + kv_lora * hq * (nope + vhd) + hq * vhd * H
+            if tc.get('gated_mla'):                 # Hy4: elementwise output gate, H -> heads x v_head_dim
+                dense_params += H * hq * vhd
         else:
             hdl, kvl = hd, kvh
             nhl = int(heads_per_layer[i]) if heads_per_layer and i < len(heads_per_layer) else nh
@@ -642,7 +659,14 @@ def parse(repo: str, cfg: dict | None = None, fetch: bool = True, meta: dict | N
         v41 = bool(kv_src)
         attn = []
         for i, r in enumerate(ratios + [0] * (L - len(ratios))):
-            if r == 0:
+            if r < 0 and tc.get('hybrid_mla_kv_lora_rank'):
+                # ERNIE 5.5: a negative ratio marks the hybrid MLA layers (MQA latent KV + DSA top-k indexer)
+                kvl, rp = int(tc['hybrid_mla_kv_lora_rank']), int(tc.get('hybrid_mla_qk_rope_head_dim', 64))
+                nope_h, vh = int(tc.get('hybrid_mla_qk_nope_head_dim', 128)), int(tc.get('hybrid_mla_v_head_dim', 128))
+                s = AttnSpec('sparse', q_heads=int(tc.get('hybrid_mla_num_attention_heads', nhq)), kv_elems=kvl + rp,
+                             d_qk_pre=nope_h + rp, d_v_pre=vh, d_qk_dec=kvl + rp, d_v_dec=kvl, topk=topk,
+                             idx_heads=idx_h, idx_dim=idx_d, idx_bytes=1.0 + 4.0 / idx_d)
+            elif r <= 0:
                 s = AttnSpec('swa', q_heads=nhq, d_qk_pre=ent, d_v_pre=ent, d_qk_dec=ent, d_v_dec=ent, swa=swa, swa_elems=ent)
             elif v41:
                 s = AttnSpec('csa', q_heads=nhq, kv_elems=ent, d_qk_pre=ent, d_v_pre=ent, d_qk_dec=ent, d_v_dec=ent,
