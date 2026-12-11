@@ -1,0 +1,1 @@
+{"safetensors": {"parameters": {"BF16": 2100706952, "F32": 38864830, "F8_E4M3": 7509377024, "I8": 289910292480}, "total": 299559241286}, "base_model": ["baidu/ERNIE-5.5-Flash-Base"]}

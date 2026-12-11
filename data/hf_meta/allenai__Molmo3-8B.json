@@ -1,0 +1,1 @@
+{"safetensors": {"parameters": {"F32": 8695178240}, "total": 8695178240}, "base_model": ["Qwen/Qwen3-8B", "google/siglip2-so400m-patch14-384"]}

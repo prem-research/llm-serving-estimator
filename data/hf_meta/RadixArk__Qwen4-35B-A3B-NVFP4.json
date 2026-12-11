@@ -1,0 +1,1 @@
+{"safetensors": {"parameters": {"BF16": 4130548336, "U8": 32212254720, "I64": 35, "F8_E4M3": 20480458752}, "total": 56823261843}, "base_model": ["Qwen/Qwen4-35B-A3B"]}

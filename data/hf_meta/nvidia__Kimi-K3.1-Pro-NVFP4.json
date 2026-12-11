@@ -1,0 +1,1 @@
+{"safetensors": {"parameters": {"BF16": 14704796672, "F32": 11122432, "F8_E4M3": 42653614080, "U8": 1361370415104}, "total": 1418739948288}, "base_model": ["moonshotai/Kimi-K3.1-Pro"]}

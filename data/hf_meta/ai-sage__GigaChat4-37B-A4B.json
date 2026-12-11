@@ -1,0 +1,1 @@
+{"safetensors": {"parameters": {"BF16": 1765983680, "F8_E4M3": 36491919360}, "total": 38257903040}, "base_model": "ai-sage/GigaChat4-37B-A4B-bf16"}

@@ -158,7 +158,7 @@ def regime_of(fam, gpu_key, isl, users, ar=None):
         novel = {s.kind for s in ar.attn} & {'csa', 'hca', 'blocksparse', 'sparse', 'linear', 'swa'}
         if MODEL_TYPES.get(ar.model_type, 0) < 50 or novel:
             tags.append(f"Architecture '{ar.model_type}'" + (f" uses {'/'.join(sorted(novel))} attention" if novel else '')
-                        + ' and has little public benchmark data: early engine kernels for new architectures have measured'
+                        + (' and has' if novel else ' has') + ' little public benchmark data: early engine kernels for new architectures have measured'
                         ' up to 1.5-2x slower than this estimate.')
     known_f, known_g = fam is not None, gpu_key in CAL_GPUS
     r = 'known' if (known_f and known_g) else ('partial' if (known_f or known_g) else 'novel')
